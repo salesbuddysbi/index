@@ -4,6 +4,9 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
     <meta name="theme-color" content="#801C7D">
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
+    <meta http-equiv="Pragma" content="no-cache">
+    <meta http-equiv="Expires" content="0">
     <meta name="apple-mobile-web-app-capable" content="yes">
     <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
     <meta name="apple-mobile-web-app-title" content="Sales Buddy">
@@ -285,6 +288,9 @@
             </div>
             
             <div class="flex items-center gap-1.5 md:gap-2">
+                <button type="button" id="liveSyncBtn" onclick="forceLivePortalSync()" title="Sync latest updates" aria-label="Sync latest updates" class="w-8 h-8 rounded-full bg-gray-100 text-sbiPurple hover:bg-purple-50 flex items-center justify-center border border-gray-200 active-scale-98 transition-colors">
+                    <i id="liveSyncIcon" class="fas fa-sync-alt text-xs"></i>
+                </button>
                 <a href="https://dip.sbigeneral.in/Login/LoginSBI" target="_blank" rel="noopener noreferrer" class="bg-simba active:bg-orange-600 text-white px-3.5 py-1.5 md:px-5 md:py-2 rounded-full text-xs md:text-sm font-bold shadow flex items-center gap-1.5 md:gap-2 transition-colors tracking-wide">
                     <i class="fas fa-sign-in-alt"></i> SIMBA
                 </a>
@@ -1991,19 +1997,105 @@
             document.addEventListener('visibilitychange', () => {
                 if (document.visibilityState === 'visible') {
                     verifySessionAndRefresh();
+                    checkForLivePortalUpdate(false);
                 }
             });
 
             window.addEventListener('focus', () => {
                 verifySessionAndRefresh();
+                checkForLivePortalUpdate(false);
             });
 
+            // Initialize baseline live fingerprint & check every 3 minutes
+            checkForLivePortalUpdate(true);
             setInterval(() => {
                 const today = new Date().toDateString();
                 if (safeGetStorage("salesBuddyVisitDate") !== today && activeViewId !== 'welcomeScreenView') {
                     checkUserAuth();
                 }
-            }, 60000);
+                checkForLivePortalUpdate(false);
+            }, 180000);
+        }
+
+        // --- LIVE GITHUB AUTO-UPDATE ENGINE (HOME SCREEN PWA CACHE BYPASS) ---
+        let livePortalBaselineSig = null;
+        let pendingLivePortalReload = false;
+        let lastLiveCheckTs = 0;
+
+        function computeQuickTextSig(str) {
+            let hash = 5381;
+            for (let i = 0; i < str.length; i++) {
+                hash = ((hash << 5) + hash) + str.charCodeAt(i);
+                hash = hash & 0xffffffff;
+            }
+            return `${str.length}_${hash}`;
+        }
+
+        function triggerLivePortalReload() {
+            try {
+                if ('caches' in window) {
+                    caches.keys().then(keys => keys.forEach(k => caches.delete(k))).catch(() => {});
+                }
+                const url = new URL(window.location.href);
+                url.searchParams.set('_u', String(Date.now()));
+                window.location.replace(url.toString());
+            } catch (e) {
+                window.location.reload();
+            }
+        }
+
+        async function checkForLivePortalUpdate(isInit = false) {
+            if (!/^https?:$/i.test(window.location.protocol)) return;
+            const nowTs = Date.now();
+            if (!isInit && nowTs - lastLiveCheckTs < 25000) return;
+            lastLiveCheckTs = nowTs;
+
+            try {
+                const basePath = window.location.pathname || './';
+                const res = await fetch(`${basePath}?_livecheck=${nowTs}`, {
+                    method: 'GET',
+                    cache: 'no-store',
+                    headers: { 'Cache-Control': 'no-cache' }
+                });
+                if (!res.ok) return;
+                const html = await res.text();
+                if (!html || html.length < 500) return;
+
+                const sig = res.headers.get('etag') || res.headers.get('last-modified') || computeQuickTextSig(html);
+                if (!livePortalBaselineSig) {
+                    livePortalBaselineSig = sig;
+                    return;
+                }
+
+                if (sig !== livePortalBaselineSig) {
+                    livePortalBaselineSig = sig;
+                    if (activeViewId === 'calculatorView') {
+                        pendingLivePortalReload = true;
+                        showToast('New update ready — will refresh after quote.');
+                    } else {
+                        showToast('Updating portal to latest version...');
+                        setTimeout(triggerLivePortalReload, 600);
+                    }
+                }
+            } catch (e) {}
+        }
+
+        function forceLivePortalSync() {
+            const icon = document.getElementById('liveSyncIcon');
+            if (icon) icon.classList.add('fa-spin');
+            showToast('Syncing latest updates...');
+            try {
+                allHospitals = [];
+            } catch (e) {}
+            if (/^https?:$/i.test(window.location.protocol)) {
+                setTimeout(triggerLivePortalReload, 350);
+            } else {
+                refreshRepositoryBanner();
+                setTimeout(() => {
+                    if (icon) icon.classList.remove('fa-spin');
+                    showToast('Synced!');
+                }, 600);
+            }
         }
 
         // --- REPOSITORY-ONLY MULTI-BANNER AUTO-SCROLLING CAROUSEL (NO INBUILT FALLBACK BANNER) ---
@@ -2348,6 +2440,10 @@
                 activePendingQuote = null;
                 document.getElementById('calcFrame').src = 'about:blank'; 
                 document.body.classList.remove('overflow-hidden');
+                if (pendingLivePortalReload) {
+                    pendingLivePortalReload = false;
+                    setTimeout(triggerLivePortalReload, 500);
+                }
             }
             window.scrollTo({ top: 0, behavior: 'smooth' });
         }
@@ -2361,7 +2457,7 @@
             const advisorName = getAdvisorName();
             const advisorMobile = getAdvisorMobile();
             const sep = url.includes('?') ? '&' : '?';
-            const targetUrlWithAdvisor = `${url}${sep}advisor=${encodeURIComponent(advisorName)}&mobile=${encodeURIComponent(advisorMobile)}`;
+            const targetUrlWithAdvisor = `${url}${sep}advisor=${encodeURIComponent(advisorName)}&mobile=${encodeURIComponent(advisorMobile)}&_v=${Date.now()}`;
 
             document.getElementById('calcFrame').src = targetUrlWithAdvisor; 
             document.getElementById('calcLoader').classList.remove('hidden');
@@ -2521,17 +2617,26 @@
             const stateContainer = document.getElementById('cashlessStateContainer');
             stateContainer.innerHTML = '<div class="text-center py-10 text-gray-400"><i class="fas fa-spinner fa-spin text-3xl mb-3 text-sbiBlue"></i><br><span class="text-sm font-medium">Looking for database...</span></div>';
             
-            Papa.parse('./network_hospitals.csv', {
-                download: true,
-                header: true,
-                skipEmptyLines: true,
-                complete: function(results) {
-                    processHospitalData(results.data);
-                },
-                error: function() {
+            fetch(`./network_hospitals.csv?v=${Date.now()}`, { cache: 'no-store' })
+                .then(res => {
+                    if (!res.ok) throw new Error('CSV not found');
+                    return res.text();
+                })
+                .then(csvText => {
+                    Papa.parse(csvText, {
+                        header: true,
+                        skipEmptyLines: true,
+                        complete: function(results) {
+                            processHospitalData(results.data);
+                        },
+                        error: function() {
+                            renderUploadUI();
+                        }
+                    });
+                })
+                .catch(() => {
                     renderUploadUI();
-                }
-            });
+                });
         }
 
         function renderUploadUI() {
