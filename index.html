@@ -374,7 +374,7 @@
                         <i class="fas fa-chevron-right text-gray-300 ml-auto text-xs"></i>
                     </div>
                     
-                    <div class="glass-card p-3 rounded-2xl active-scale-98 transition-transform cursor-pointer border-l-4 border-l-sbiPurple flex items-center gap-3" onclick="openCalculator('emi_calculator.html', 'homeView')">
+                    <div class="glass-card p-3 rounded-2xl active-scale-98 transition-transform cursor-pointer border-l-4 border-l-sbiPurple flex items-center gap-3" onclick="navigateTo('emiPageView')">
                         <div class="w-10 h-10 bg-purple-50 text-sbiPurple rounded-full flex items-center justify-center text-base flex-shrink-0"><i class="fas fa-calculator"></i></div>
                         <div>
                             <h3 class="text-15px font-bold text-gray-900 leading-tight">EMI Calculator</h3>
@@ -591,6 +591,31 @@
                             </tr>
                         </tfoot>
                     </table>
+                </div>
+            </div>
+        </div>
+
+        <!-- 2B. EMI CALCULATOR SELECTION VIEW (CREDIT CARD & FIBE) -->
+        <div id="emiPageView" class="app-view hidden flex-grow px-5 pt-5 transition-opacity duration-300 w-full max-w-3xl mx-auto">
+            <button type="button" onclick="navigateTo('homeView')" class="mb-5 bg-white text-gray-600 active:bg-gray-100 px-4 py-2 rounded-full text-sm font-medium flex items-center gap-2 shadow-sm border border-gray-100 w-max">
+                <i class="fas fa-arrow-left"></i> Back
+            </button>
+
+            <div class="mb-5">
+                <h2 class="text-2xl font-bold text-sbiDark">EMI Calculator</h2>
+            </div>
+
+            <div class="flex flex-col gap-3">
+                <div onclick="openCalculator('credit_card_emi.html', 'emiPageView')" class="bg-white rounded-2xl p-3-5 shadow-sm border border-gray-100 active:bg-blue-50 transition-colors border-l-4 border-l-sbiBlue flex items-center gap-3-5 cursor-pointer">
+                    <div class="w-11 h-11 bg-blue-50 rounded-full flex items-center justify-center flex-shrink-0"><i class="fas fa-credit-card text-lg text-sbiBlue"></i></div>
+                    <h3 class="text-15px font-bold text-sbiDark">Credit Card</h3>
+                    <i class="fas fa-chevron-right text-gray-300 ml-auto text-sm"></i>
+                </div>
+
+                <div onclick="openCalculator('emi_calculator.html', 'emiPageView')" class="bg-white rounded-2xl p-3-5 shadow-sm border border-gray-100 active:bg-purple-50 transition-colors border-l-4 border-l-sbiPurple flex items-center gap-3-5 cursor-pointer">
+                    <div class="w-11 h-11 bg-purple-50 rounded-full flex items-center justify-center flex-shrink-0"><i class="fas fa-calculator text-lg text-sbiPurple"></i></div>
+                    <h3 class="text-15px font-bold text-sbiDark">Fibe</h3>
+                    <i class="fas fa-chevron-right text-gray-300 ml-auto text-sm"></i>
                 </div>
             </div>
         </div>
@@ -2044,6 +2069,7 @@
             './super_health.html',
             './health_alpha.html',
             './super_top_up.html',
+            './credit_card_emi.html',
             './emi_calculator.html',
             './supporttools.html'
         ];
@@ -2513,6 +2539,10 @@
                 } catch (e) {}
             }
 
+            if (activeViewId === 'cashlessView' && viewId !== 'cashlessView') {
+                resetCashlessSearchView();
+            }
+
             activeViewId = viewId;
             
             if(viewId !== 'calculatorView') {
@@ -2535,7 +2565,7 @@
                 recordProductQuoteClick(url);
             }
             currentCalcBackTarget = backTarget;
-            document.getElementById('calcBackBtnText').innerText = backTarget === 'quotePageView' ? 'Products' : 'Dashboard';
+            document.getElementById('calcBackBtnText').innerText = backTarget === 'quotePageView' ? 'Products' : (backTarget === 'emiPageView' ? 'EMI Options' : 'Dashboard');
             const advisorName = getAdvisorName();
             const advisorMobile = getAdvisorMobile();
             const sep = url.includes('?') ? '&' : '?';
@@ -2692,7 +2722,53 @@
         let filteredHospitals = [];
         let displayedHospitals = [];
 
+        function resetCashlessSearchView() {
+            filteredHospitals = [];
+            displayedHospitals = [];
+
+            const catEl = document.getElementById('searchCategory');
+            if (catEl) catEl.value = 'pan_india';
+
+            const textEl = document.getElementById('hospSearchText');
+            if (textEl) textEl.value = '';
+
+            const pinEl = document.getElementById('pincodeSearchInput');
+            if (pinEl) pinEl.value = '';
+
+            const stateEl = document.getElementById('stateSelect');
+            if (stateEl) stateEl.value = '';
+
+            const distEl = document.getElementById('districtSelect');
+            if (distEl) distEl.innerHTML = '<option value="">Select District...</option>';
+
+            const cityEl = document.getElementById('citySelect');
+            if (cityEl) cityEl.innerHTML = '<option value="">Select City...</option>';
+
+            const filterEl = document.getElementById('inResultsFilterInput');
+            if (filterEl) filterEl.value = '';
+
+            const clearBtn = document.getElementById('clearInResultsBtn');
+            if (clearBtn) clearBtn.classList.add('hidden');
+
+            const actionBtns = document.getElementById('actionButtons');
+            if (actionBtns) actionBtns.classList.add('hidden');
+
+            const resultsWrap = document.getElementById('resultsWrapper');
+            if (resultsWrap) resultsWrap.classList.add('hidden');
+
+            const countEl = document.getElementById('hospCount');
+            if (countEl) countEl.textContent = '0';
+
+            const listEl = document.getElementById('hospitalsContainer');
+            if (listEl) listEl.innerHTML = '';
+
+            if (typeof toggleCategoryFields === 'function') {
+                toggleCategoryFields();
+            }
+        }
+
         function initCashlessView() {
+            resetCashlessSearchView();
             navigateTo('cashlessView');
             if (allHospitals.length > 0) return;
 
