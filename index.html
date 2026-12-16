@@ -1158,6 +1158,9 @@
 
         let activeQuoteEntryId = null;
         let activePendingQuote = null;
+        let activeQuoteInitialPremiumSig = '';
+        let activeQuoteUserInteracted = false;
+        let activeQuoteActionClicked = false;
         let quoteScrapeTimer = null;
         let quotePollInterval = null;
 
@@ -1171,14 +1174,12 @@
             const str = String(raw).replace(/₹|Rs\.?|INR/gi, '').replace(/\s+/g, ' ').trim();
             if (!str) return '';
 
-            // Already in Crore
             const crMatch = str.match(/([\d.]+)\s*(?:cr|crore|crores)\b/i);
             if (crMatch) {
                 const val = parseFloat(crMatch[1]);
                 if (!isNaN(val) && val > 0) return `${formatCleanNumber(val)} Cr`;
             }
 
-            // Already in Lac / Lakh / L
             const lacMatch = str.match(/([\d.]+)\s*(?:lac|lacs|lakh|lakhs|l)\b/i);
             if (lacMatch) {
                 const val = parseFloat(lacMatch[1]);
@@ -1187,7 +1188,6 @@
                 }
             }
 
-            // Pure numeric value (e.g., 10,00,000 or 500000)
             const digitsOnly = str.replace(/,/g, '').match(/\b(\d+(?:\.\d+)?)\b/);
             if (digitsOnly) {
                 const num = parseFloat(digitsOnly[1]);
@@ -1204,7 +1204,6 @@
         function normalizeFamilyCombination(raw, doc = null) {
             const str = String(raw || '').replace(/\s+/g, ' ').trim();
 
-            // Check explicit A + C pattern (e.g., "2A + 1C", "2 Adults 1 Child", "2A1C", "1A+0C")
             const acMatch = str.match(/(\d+)\s*A(?:dult)?s?\s*(?:\+|&|,|\s)*\s*(\d+)\s*C(?:hild|hildren|id)?s?/i);
             if (acMatch) {
                 const a = parseInt(acMatch[1], 10);
@@ -1212,14 +1211,12 @@
                 if (a > 0) return c > 0 ? `${a}A + ${c}C` : `${a}A`;
             }
 
-            // Check explicit A only (e.g., "1A", "2 Adults")
             const aOnlyMatch = str.match(/\b(\d+)\s*A(?:dult)?s?\b/i);
             if (aOnlyMatch) {
                 const a = parseInt(aOnlyMatch[1], 10);
                 if (a > 0) return `${a}A`;
             }
 
-            // Try reading separate Adult / Child inputs from iframe DOM if available
             if (doc) {
                 try {
                     const adultVal = findFieldBySelectorsOrLabel(
@@ -1240,7 +1237,6 @@
                 } catch (e) {}
             }
 
-            // Map common text labels to standard member combinations
             const lower = str.toLowerCase();
             if (!lower) return '';
             if (/^individual$|^self$|^self\s*only$|^single$/.test(lower)) return '1A';
@@ -1255,15 +1251,7 @@
             return str;
         }
 
-        // Prepare a pending quote session on product open — DO NOT count or save until a real Premium is calculated
-        function recordProductQuoteClick(url) {
-            const product = getQuoteProductMetaByUrl(url);
-            if (!product) {
-                activeQuoteEntryId = null;
-                activePendingQuote = null;
-                return;
-            }
-
+        function createPendingQuoteDraft(product) {
             const now = new Date();
             const dateIso = formatIsoDateLocal(now);
             const timeStr = now.toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit', hour12: true });
@@ -1273,7 +1261,7 @@
                 if (savedGeo && typeof savedGeo === 'object') geo = savedGeo;
             } catch (e) {}
 
-            activePendingQuote = {
+            return {
                 id: `${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
                 productKey: product.key,
                 productName: product.name,
@@ -1291,10 +1279,25 @@
                 timestamp: now.toISOString(),
                 persisted: false
             };
+        }
+
+        // Prepare a pending quote session on product open — DO NOT count accidental clicks with zero interaction
+        function recordProductQuoteClick(url) {
+            const product = getQuoteProductMetaByUrl(url);
+            if (!product) {
+                activeQuoteEntryId = null;
+                activePendingQuote = null;
+                return;
+            }
+
+            activeQuoteInitialPremiumSig = '';
+            activeQuoteUserInteracted = false;
+            activeQuoteActionClicked = false;
+            activePendingQuote = createPendingQuoteDraft(product);
             activeQuoteEntryId = activePendingQuote.id;
         }
 
-        function updateQuoteEntryDetails(entryId, details, syncSheet = true) {
+        function updateQuoteEntryDetails(entryId, details, syncSheet = true, forceCommit = false) {
             if (!entryId || !details) return;
             const cleanVal = (v) => String(v == null ? '' : v).replace(/\s+/g, ' ').trim();
             const nextCustomer = cleanVal(details.customerName);
@@ -1302,15 +1305,34 @@
             const nextSi = normalizeSumInsured(cleanVal(details.sumInsured));
             const nextPrem = cleanVal(details.premium);
 
-            // If quote is still pending (not yet persisted), keep updating draft in memory and ONLY commit once a real Premium exists
+            // If a previous quote in this same open calculator was already persisted for a DIFFERENT customer name, start a new quote record!
+            if (activePendingQuote && activePendingQuote.id === entryId && activePendingQuote.persisted) {
+                const prevCust = cleanVal(activePendingQuote.customerName).toLowerCase();
+                const newCustLower = nextCustomer.toLowerCase();
+                if (prevCust && newCustLower && prevCust !== newCustLower && (activeQuoteActionClicked || nextPrem)) {
+                    const product = QUOTE_PRODUCTS[activePendingQuote.productKey];
+                    if (product) {
+                        activePendingQuote = createPendingQuoteDraft(product);
+                        activeQuoteEntryId = activePendingQuote.id;
+                        entryId = activeQuoteEntryId;
+                    }
+                }
+            }
+
+            // Pending (not yet counted) quote: commit when a real quote signal fires
             if (activePendingQuote && activePendingQuote.id === entryId && !activePendingQuote.persisted) {
                 if (nextCustomer) activePendingQuote.customerName = nextCustomer;
                 if (nextComb) activePendingQuote.combination = nextComb;
                 if (nextSi) activePendingQuote.sumInsured = nextSi;
                 if (nextPrem) activePendingQuote.premium = nextPrem;
 
-                // Strictly require a calculated Premium before counting or saving to Phone / Google Sheet
-                if (!activePendingQuote.premium) return;
+                const hasCalculatedPremium = Boolean(activePendingQuote.premium) && (activeQuoteUserInteracted || activeQuoteActionClicked || activePendingQuote.premium !== activeQuoteInitialPremiumSig);
+                const hasQuoteAction = activeQuoteActionClicked;
+                const hasCustomerInteraction = forceCommit && activeQuoteUserInteracted && Boolean(activePendingQuote.customerName && activePendingQuote.customerName.length >= 2);
+
+                if (!hasCalculatedPremium && !hasQuoteAction && !hasCustomerInteraction) {
+                    return;
+                }
 
                 const now = new Date();
                 activePendingQuote.dateIso = formatIsoDateLocal(now);
@@ -1352,7 +1374,10 @@
 
             if (!changed) return;
 
-            if (nextCustomer) cur.customerName = nextCustomer;
+            if (nextCustomer) {
+                cur.customerName = nextCustomer;
+                if (activePendingQuote && activePendingQuote.id === entryId) activePendingQuote.customerName = nextCustomer;
+            }
             if (nextComb) cur.combination = nextComb;
             if (nextSi) cur.sumInsured = nextSi;
             if (nextPrem) cur.premium = nextPrem;
@@ -1414,25 +1439,31 @@
             return '';
         }
 
-        // Capture ALL visible premiums (1 Yr, 2 Yr, 3 Yr, 4 Yr, 5 Yr) across cards, tables, or single-total blocks
+        // Capture ALL visible premiums (1 Yr..5 Yr) across cards, tables, or any currency display block
         function extractAllPremiumsFromDoc(doc) {
             const tenureMap = {};
             const formatAmt = (rawNum) => {
                 const n = parseFloat(String(rawNum).replace(/,/g, ''));
-                if (isNaN(n) || n < 100 || n > 5000000) return '';
+                if (isNaN(n) || n < 300 || n > 1500000) return '';
                 return '₹' + Math.round(n).toLocaleString('en-IN');
             };
 
             const isVisible = (el) => {
                 if (!el) return false;
+                const tag = (el.tagName || '').toUpperCase();
+                if (tag === 'SCRIPT' || tag === 'STYLE' || tag === 'OPTION' || tag === 'SELECT' || tag === 'NOSCRIPT') return false;
                 try {
+                    if (el.offsetParent === null && tag !== 'BODY' && tag !== 'TR') {
+                        const style = doc.defaultView ? doc.defaultView.getComputedStyle(el) : null;
+                        if (style && style.position !== 'fixed') return false;
+                    }
                     const style = doc.defaultView ? doc.defaultView.getComputedStyle(el) : null;
                     if (style && (style.display === 'none' || style.visibility === 'hidden' || style.opacity === '0')) return false;
                 } catch (e) {}
                 return true;
             };
 
-            // Pass 1: Direct tenure-specific IDs (e.g., #prem1yr, #premium3Year, #total5Yr, etc.)
+            // Pass 1: Direct tenure-specific IDs
             for (let yr = 1; yr <= 5; yr++) {
                 const idSelectors = [
                     `#prem${yr}`, `#prem${yr}yr`, `#prem${yr}y`, `#premium${yr}`, `#premium${yr}yr`, `#premium${yr}year`,
@@ -1455,29 +1486,28 @@
                 }
             }
 
-            // Pass 2: Scan compact visible blocks/rows/cards containing "1 Yr / 2 Year / 3 Year / 5 Year" + currency amount
+            // Pass 2: Scan visible blocks/cards/rows containing "1 Yr..5 Year" + amount
             try {
                 const candidates = doc.querySelectorAll('tr, li, div, section, article, button, p, td');
                 for (const el of candidates) {
                     if (!isVisible(el)) continue;
                     const txt = (el.innerText || el.textContent || '').replace(/\s+/g, ' ').trim();
-                    if (!txt || txt.length > 180) continue;
-                    if (!/(?:₹|Rs\.?|INR)/i.test(txt)) continue;
+                    if (!txt || txt.length > 420) continue;
+                    if (/sum\s*insured|deductible|lac|lakh|crore/i.test(txt) && !/premium|payable|total|gst/i.test(txt)) continue;
 
-                    const tenureMatch = txt.match(/\b([1-5])\s*(?:yr|yrs|year|years)\b/i);
-                    if (tenureMatch) {
-                        const yr = parseInt(tenureMatch[1], 10);
-                        // Pick the last currency amount in the block (usually final payable / total after GST)
-                        const amounts = [...txt.matchAll(/(?:₹|Rs\.?|INR)\s*([\d,]{3,10}(?:\.\d{1,2})?)/gi)];
-                        if (amounts.length > 0) {
-                            const amt = formatAmt(amounts[amounts.length - 1][1]);
+                    const tenureMatches = [...txt.matchAll(/\b([1-5])\s*(?:yr|yrs|year|years)\b/gi)];
+                    if (tenureMatches.length === 1) {
+                        const yr = parseInt(tenureMatches[0][1], 10);
+                        const currAmounts = [...txt.matchAll(/(?:₹|Rs\.?|INR)\s*([\d,]{3,10}(?:\.\d{1,2})?)/gi)];
+                        if (currAmounts.length > 0) {
+                            const amt = formatAmt(currAmounts[currAmounts.length - 1][1]);
                             if (amt) tenureMap[yr] = amt;
                         }
                     }
                 }
             } catch (e) {}
 
-            // Pass 3: Check multi-column tables where header row has "1 Year", "2 Year", "3 Year", "5 Year"
+            // Pass 3: Multi-column tables with 1 Yr / 2 Yr / 3 Yr / 5 Yr column headers
             try {
                 const tables = doc.querySelectorAll('table');
                 for (const tbl of tables) {
@@ -1491,7 +1521,6 @@
                         if (m) colTenure[idx] = parseInt(m[1], 10);
                     });
                     if (Object.keys(colTenure).length > 0) {
-                        // Look from bottom row up for the Total / Final / Payable row
                         for (let rIdx = rows.length - 1; rIdx >= 1; rIdx--) {
                             const cells = Array.from(rows[rIdx].querySelectorAll('th, td'));
                             const rowText = (rows[rIdx].innerText || '').toLowerCase();
@@ -1521,11 +1550,12 @@
                 return foundYears.map(yr => `${yr} Yr: ${tenureMap[yr]}`).join(' | ');
             }
 
-            // Pass 4: Fallback to single total/final premium element
+            // Pass 4: Named premium/total/price elements
             const premSelectors = [
                 '#totalPremium', '#finalPremium', '#netPremium', '#grandTotal', '#payablePremium',
                 '#premiumAmount', '#totalPayable', '#quotePremium', '#displayPremium',
-                '[id*="finalPremium" i]', '[id*="totalPremium" i]', '[id*="netPremium" i]', '[id*="premium" i]'
+                '[id*="finalPremium" i]', '[id*="totalPremium" i]', '[id*="netPremium" i]',
+                '[id*="premium" i]', '[class*="premium" i]', '[id*="payable" i]', '[id*="grandTotal" i]'
             ];
             for (const sel of premSelectors) {
                 try {
@@ -1533,7 +1563,7 @@
                     for (const el of els) {
                         if (!isVisible(el)) continue;
                         const txt = readFieldText(el);
-                        if (txt && /[1-9]/.test(txt) && txt.length <= 45) {
+                        if (txt && /[1-9]/.test(txt) && txt.length <= 60) {
                             const m = txt.match(/(?:₹|Rs\.?|INR)?\s*([\d,]{3,10}(?:\.\d{1,2})?)/i);
                             if (m) {
                                 const amt = formatAmt(m[1]);
@@ -1543,10 +1573,31 @@
                     }
                 } catch (e) {}
             }
+
+            // Pass 5: Universal fallback — any visible currency amount (₹ / Rs.) in a non-SI leaf element
+            try {
+                const leafEls = doc.querySelectorAll('span, strong, b, p, div, h1, h2, h3, h4, td');
+                const foundAmounts = [];
+                for (const el of leafEls) {
+                    if (!isVisible(el) || el.children.length > 2) continue;
+                    const txt = (el.innerText || '').replace(/\s+/g, ' ').trim();
+                    if (!txt || txt.length > 40) continue;
+                    if (/lac|lakh|crore|sum\s*insured|deductible|cover|age/i.test(txt)) continue;
+                    const m = txt.match(/(?:₹|Rs\.?)\s*([\d,]{3,8}(?:\.\d{1,2})?)/i);
+                    if (m) {
+                        const amt = formatAmt(m[1]);
+                        if (amt && !foundAmounts.includes(amt)) foundAmounts.push(amt);
+                    }
+                }
+                if (foundAmounts.length > 0) {
+                    return foundAmounts.slice(-3).join(' | ');
+                }
+            } catch (e) {}
+
             return '';
         }
 
-        function captureQuoteDetailsFromActiveIframe(forceSync = false) {
+        function captureQuoteDetailsFromActiveIframe(forceCommit = false) {
             if (!activeQuoteEntryId) return;
             const frame = document.getElementById('calcFrame');
             if (!frame || !frame.src || frame.src === 'about:blank') return;
@@ -1557,7 +1608,7 @@
 
                 const customerName = findFieldBySelectorsOrLabel(
                     doc,
-                    ['#customerName', '#custName', '#proposerName', '#clientName', '#insuredName', 'input[name*="cust" i]', 'input[name*="proposer" i]', 'input[name*="client" i]', 'input[placeholder*="customer" i]', 'input[placeholder*="proposer" i]'],
+                    ['#customerName', '#custName', '#proposerName', '#clientName', '#insuredName', 'input[name*="cust" i]', 'input[name*="proposer" i]', 'input[name*="client" i]', 'input[placeholder*="customer" i]', 'input[placeholder*="proposer" i]', 'input[placeholder*="name" i]'],
                     /customer\s*name|proposer\s*name|client\s*name|applicant\s*name/i
                 );
 
@@ -1577,13 +1628,13 @@
 
                 const premium = extractAllPremiumsFromDoc(doc);
 
-                if (customerName || combination || sumInsured || premium) {
+                if (customerName || combination || sumInsured || premium || activeQuoteActionClicked) {
                     updateQuoteEntryDetails(activeQuoteEntryId, {
                         customerName,
                         combination,
                         sumInsured,
                         premium
-                    }, true);
+                    }, true, forceCommit);
                 }
             } catch (e) {
                 // Cross-origin or iframe not ready; postMessage still works
@@ -1599,20 +1650,50 @@
 
         function attachQuoteIframeListeners(doc) {
             if (!doc || !activeQuoteEntryId) return;
+            // Snapshot any default/initial placeholder premium on first load so opening alone doesn't trigger a quote
+            try {
+                activeQuoteInitialPremiumSig = extractAllPremiumsFromDoc(doc) || '';
+            } catch (e) {}
+
             if (!doc.__salesBuddyQuoteHooked) {
                 doc.__salesBuddyQuoteHooked = true;
-                const scheduleScrape = () => {
+                const scheduleScrape = (delayMs = 450) => {
                     clearTimeout(quoteScrapeTimer);
-                    quoteScrapeTimer = setTimeout(() => captureQuoteDetailsFromActiveIframe(false), 500);
+                    quoteScrapeTimer = setTimeout(() => captureQuoteDetailsFromActiveIframe(false), delayMs);
                 };
-                doc.addEventListener('input', scheduleScrape, true);
-                doc.addEventListener('change', scheduleScrape, true);
-                doc.addEventListener('click', scheduleScrape, true);
+
+                doc.addEventListener('input', () => {
+                    activeQuoteUserInteracted = true;
+                    scheduleScrape(500);
+                }, true);
+
+                doc.addEventListener('change', () => {
+                    activeQuoteUserInteracted = true;
+                    scheduleScrape(450);
+                }, true);
+
+                doc.addEventListener('click', (ev) => {
+                    const target = ev && ev.target ? ev.target.closest('button, a, input[type="button"], input[type="submit"]') : null;
+                    if (target) {
+                        const btnText = `${target.innerText || target.value || ''} ${target.id || ''} ${target.getAttribute('onclick') || ''}`;
+                        if (/(calculate|get\s*quote|generate|download|pdf|whatsapp|share|print|compute|quote|submit)/i.test(btnText)) {
+                            activeQuoteUserInteracted = true;
+                            activeQuoteActionClicked = true;
+                            scheduleScrape(450);
+                            setTimeout(() => captureQuoteDetailsFromActiveIframe(true), 1200);
+                            return;
+                        }
+                    }
+                    scheduleScrape(500);
+                }, true);
             }
+
             stopQuotePolling();
             quotePollInterval = setInterval(() => {
                 if (activeViewId === 'calculatorView' && activeQuoteEntryId) {
-                    captureQuoteDetailsFromActiveIframe(false);
+                    if (activeQuoteUserInteracted || activeQuoteActionClicked) {
+                        captureQuoteDetailsFromActiveIframe(false);
+                    }
                 } else {
                     stopQuotePolling();
                 }
@@ -1623,12 +1704,14 @@
             const payload = event && event.data;
             if (!payload || payload.type !== 'SALES_BUDDY_QUOTE_DATA') return;
             if (!activeQuoteEntryId) return;
+            activeQuoteUserInteracted = true;
+            activeQuoteActionClicked = true;
             updateQuoteEntryDetails(activeQuoteEntryId, {
                 customerName: payload.customerName || '',
                 combination: payload.combination || '',
                 sumInsured: payload.sumInsured || '',
                 premium: payload.premium || ''
-            }, true);
+            }, true, true);
         });
 
         function getQuotePeriodDisplayText(period, ctx) {
@@ -1652,7 +1735,6 @@
             const ctx = getIndianFYContext(now);
             return logs.filter(item => {
                 if (!item || !item.dateIso) return false;
-                if (!item.premium || !String(item.premium).trim()) return false;
                 if (productKey !== 'ALL' && item.productKey !== productKey) return false;
                 if (period === 'FTD') {
                     return String(item.dateIso) === targetFtdIso;
