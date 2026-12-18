@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Credit Card EMI Calculator — Loading Soon</title>
+  <title>Credit Card EMI Calculator — Razorpay Style</title>
   <script src="https://cdn.tailwindcss.com/3.4.17"></script>
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -22,11 +22,6 @@
     }
     .rzp-header {
       background: linear-gradient(135deg, #072654 0%, #0D3B86 60%, #1E6FE5 100%);
-    }
-    .loading-overlay {
-      background: radial-gradient(circle at top, rgba(13, 59, 134, 0.82) 0%, rgba(2, 4, 43, 0.92) 70%);
-      backdrop-filter: blur(8px);
-      -webkit-backdrop-filter: blur(8px);
     }
     .btn-rzp {
       background: linear-gradient(90deg, #1E6FE5 0%, #3395FF 100%);
@@ -61,54 +56,11 @@
       background-color: #1E6FE5;
       box-shadow: inset 0 0 0 3px #FFFFFF;
     }
-    @keyframes spinSlow {
-      from { transform: rotate(0deg); }
-      to { transform: rotate(360deg); }
-    }
-    .spin-slow {
-      animation: spinSlow 2.6s linear infinite;
-    }
   </style>
 </head>
-<body class="min-h-screen overflow-hidden bg-[#F4F8FF] text-slate-900 antialiased">
+<body class="min-h-screen bg-[#F4F8FF] text-slate-900 antialiased">
 
-  <!-- Full-Screen Lock Overlay: Loading Soon (Blocks All Interaction) -->
-  <div id="loadingSoonOverlay" role="dialog" aria-modal="true" aria-labelledby="loadingSoonTitle"
-    class="loading-overlay fixed inset-0 z-50 flex items-center justify-center p-4">
-    <div class="w-full max-w-sm rounded-2xl bg-white shadow-2xl shadow-black/30 border border-white/20 overflow-hidden text-center">
-      <div class="rzp-header px-6 py-7 text-white flex flex-col items-center">
-        <div class="relative w-14 h-14 flex items-center justify-center mb-4">
-          <span class="spin-slow absolute inset-0 rounded-full border-2 border-white/20 border-t-[#3395FF]" aria-hidden="true"></span>
-          <div class="w-10 h-10 rounded-xl bg-white/15 backdrop-blur flex items-center justify-center">
-            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" aria-hidden="true">
-              <path d="M14.5 3L6.5 14H12L9.5 21L17.5 10H12L14.5 3Z" fill="#3395FF" stroke="#FFFFFF" stroke-width="1.4" stroke-linejoin="round"/>
-            </svg>
-          </div>
-        </div>
-        <span class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-white/15 text-[11px] font-semibold tracking-wider uppercase text-blue-100 mb-3">
-          <span class="relative flex h-2 w-2" aria-hidden="true">
-            <span class="animate-ping absolute inline-flex h-full w-full rounded-full bg-amber-400 opacity-75"></span>
-            <span class="relative inline-flex rounded-full h-2 w-2 bg-amber-400"></span>
-          </span>
-          Coming Live Shortly
-        </span>
-        <h2 id="loadingSoonTitle" class="text-2xl font-extrabold tracking-tight text-white">
-          Loading Soon
-        </h2>
-      </div>
-      <div class="px-6 py-6 bg-white space-y-3">
-        <p class="text-sm font-medium text-slate-600 leading-relaxed">
-          Credit Card EMI Calculator is currently unavailable while we finalize things. Please check back soon.
-        </p>
-        <div class="pt-1 text-[11px] font-semibold tracking-wide uppercase text-slate-400">
-          Site Not Published Yet
-        </div>
-      </div>
-    </div>
-  </div>
-
-  <!-- Underlying Calculator (Locked & Non-Interactive) -->
-  <main inert aria-hidden="true" class="max-w-md mx-auto px-4 py-6 sm:py-10 space-y-4 pointer-events-none select-none blur-[2px] opacity-50">
+  <main class="max-w-md mx-auto px-4 py-6 sm:py-10 space-y-4">
 
     <!-- Razorpay-Style Checkout Card -->
     <div class="rounded-2xl bg-white shadow-lg shadow-slate-900/5 border border-slate-200/80 overflow-hidden">
@@ -126,7 +78,7 @@
             <p class="text-[11px] text-blue-200 font-medium">Instant EMI Plans</p>
           </div>
         </div>
-        <span class="px-2.5 py-1 rounded-md bg-white/15 text-[11px] font-semibold tracking-wide text-blue-100">
+        <span id="liveBadge" class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md bg-white/15 text-[11px] font-semibold tracking-wide text-blue-100">
           EMI
         </span>
       </div>
@@ -137,7 +89,7 @@
           <label for="customerName" class="block text-xs font-semibold text-slate-600 mb-1.5">
             Customer Name <span class="text-slate-400 font-normal">(Optional)</span>
           </label>
-          <input id="customerName" type="text" placeholder="Enter customer name" disabled
+          <input id="customerName" type="text" placeholder="Enter customer name"
             class="rzp-input w-full px-3.5 py-2.5 text-sm font-medium rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400" />
         </div>
 
@@ -147,7 +99,7 @@
           </label>
           <div class="relative">
             <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-base font-bold text-[#072654]">₹</span>
-            <input id="premiumAmount" type="number" min="1000" step="1" placeholder="25000" required disabled
+            <input id="premiumAmount" type="number" min="1000" step="1" placeholder="25000" required
               class="rzp-input w-full pl-8 pr-3.5 py-2.5 text-sm font-bold rounded-lg border border-slate-300 bg-white text-slate-900 placeholder:text-slate-400" />
           </div>
         </div>
@@ -156,7 +108,7 @@
           <label for="creditCard" class="block text-xs font-semibold text-slate-600 mb-1.5">
             Credit Card
           </label>
-          <select id="creditCard" required disabled
+          <select id="creditCard" required
             class="rzp-input w-full px-3.5 py-2.5 text-sm font-medium rounded-lg border border-slate-300 bg-white text-slate-900">
             <option value="HDFC">HDFC Bank</option>
             <option value="ICIC">ICICI Bank</option>
@@ -179,7 +131,7 @@
 
         <p id="formError" class="hidden text-xs font-medium text-rose-600"></p>
 
-        <button type="submit" disabled
+        <button type="submit"
           class="btn-rzp w-full py-3 rounded-lg text-white text-sm font-bold tracking-wide shadow-sm">
           Calculate EMI
         </button>
@@ -198,11 +150,11 @@
         <div id="emiList" class="space-y-2"></div>
 
         <div class="pt-2 flex gap-2.5">
-          <button id="whatsappBtn" type="button" disabled
+          <button id="whatsappBtn" type="button"
             class="flex-1 py-2.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs sm:text-sm font-bold transition">
             Share on WhatsApp
           </button>
-          <button id="resetBtn" type="button" disabled
+          <button id="resetBtn" type="button"
             class="px-4 py-2.5 rounded-lg border border-slate-300 bg-white text-xs sm:text-sm font-semibold text-slate-700 hover:bg-slate-100 transition">
             Reset
           </button>
@@ -223,8 +175,7 @@
 
   <script>
     (function () {
-      const SITE_LOCKED = true;
-      const RAZORPAY_KEY_ID = "rzp_test_UCqKuD9bjK4lYc";
+      const RAZORPAY_PROXY_URL = "https://script.google.com/macros/s/AKfycbwZQcqkCq3k90s1qdbNXEzJU8CpgeC2NvJzTm6MaJZZWpQ_LemYSLauGfsC85kv5rp20A/exec";
 
       const BANK_NAMES = {
         HDFC: "HDFC Bank",
@@ -378,20 +329,35 @@
       let lastCalculation = null;
 
       async function tryLiveRazorpaySync() {
-        if (SITE_LOCKED) return;
         try {
-          const res = await fetch("https://api.razorpay.com/v1/methods?key_id=" + encodeURIComponent(RAZORPAY_KEY_ID));
+          const res = await fetch(RAZORPAY_PROXY_URL);
           if (!res.ok) return;
           const data = await res.json();
-          if (data && data.emi_options) {
-            Object.keys(data.emi_options).forEach(function (code) {
-              if (!code.endsWith("_DC") && Array.isArray(data.emi_options[code]) && data.emi_options[code].length > 0) {
-                emiOptions[code] = data.emi_options[code];
+          const livePlans = data && (data.emi_options || data);
+          if (livePlans && typeof livePlans === "object" && !livePlans.error) {
+            let count = 0;
+            Object.keys(livePlans).forEach(function (code) {
+              if (!code.endsWith("_DC") && Array.isArray(livePlans[code]) && livePlans[code].length > 0) {
+                emiOptions[code] = livePlans[code];
+                count++;
               }
             });
+            if (count > 0) {
+              const badge = document.getElementById("liveBadge");
+              if (badge) {
+                badge.innerHTML = '<span class="w-1.5 h-1.5 rounded-full bg-emerald-400"></span>LIVE';
+              }
+              if (lastCalculation) {
+                renderResults(
+                  el.customerName.value.trim(),
+                  lastCalculation.premium,
+                  lastCalculation.bankCode
+                );
+              }
+            }
           }
         } catch (e) {
-          // Silent fallback
+          // Silent fallback to verified bank rates
         }
       }
 
@@ -446,7 +412,6 @@
       }
 
       function renderResults(name, premium, bankCode) {
-        if (SITE_LOCKED) return;
         const plans = (emiOptions[bankCode] || [])
           .filter(function (p) { return premium * 100 >= (Number(p.min_amount) || 0); })
           .sort(function (a, b) { return Number(a.duration) - Number(b.duration); });
@@ -503,7 +468,6 @@
 
       el.form.addEventListener("submit", function (e) {
         e.preventDefault();
-        if (SITE_LOCKED) return;
         const name = el.customerName.value.trim();
         const premium = parseFloat(el.premiumAmount.value);
         const bankCode = el.creditCard.value;
@@ -517,7 +481,7 @@
       });
 
       el.whatsappBtn.addEventListener("click", function () {
-        if (SITE_LOCKED || !lastCalculation) return;
+        if (!lastCalculation) return;
         const lines = [
           "💳 *Credit Card EMI Plans*",
           "",
@@ -544,7 +508,6 @@
       });
 
       el.resetBtn.addEventListener("click", function () {
-        if (SITE_LOCKED) return;
         el.form.reset();
         el.formError.classList.add("hidden");
         el.resultSection.classList.add("hidden");
